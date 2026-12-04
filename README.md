@@ -55,9 +55,23 @@ eprj3diff diff <旧版本目录> <新版本目录> -o report.md --html report.ht
 | 码 | 含义 |
 |---|---|
 | 0 | 执行成功（无论是否有变更） |
-| 2 | 参数错误 |
+| 2 | 参数错误、路径不存在或不是文件夹 |
+| 3 | 目录里没有任何 `.esch2` / `.epcb2` / `.epan2` 源文件 |
+| 4 | 存在变更，且启用了 `--fail-on-change` |
 
-> 如需在 CI 中「有变更即失败」，可判断输出行数或用 `--fail-on-change`（见路线图）。
+CI 里想让「原理图有改动就拦住合并」：
+
+```bash
+python -m eprj3diff diff old/ new/ --fail-on-change -o report.md --html report.html
+```
+
+### 坏行与数据完整性
+
+解析器遇到无法解析的行不会崩，但**也不会静默丢掉**：会在 stderr 打出跳过的行数与样例，报告页眉也会写「跳过 N 行无法解析的记录」。这样结论的可信度是可判断的，而不是看起来干净实则少算。
+
+### 安装注意
+
+`pip install -e .` 需要环境内已有 setuptools；装完若提示 `eprj3diff.exe` 所在目录不在 PATH，说明用的是 Python 自带的 Scripts 目录未加入环境变量——此时直接用 `python -m eprj3diff` 即可，功能完全一致，不受 PATH 影响。
 
 ---
 
@@ -101,7 +115,7 @@ eprj3diff diff <旧版本目录> <新版本目录> -o report.md --html report.ht
 
 ## 质量保证
 
-- 20 项单元测试，覆盖记录解析、空载荷容错、多文档分段、空壳器件剔除、四类变更识别、位号回退对齐、导线几何、无差异零误报
+- 25 项单元测试，覆盖记录解析、空载荷容错、多文档分段、空壳器件剔除、四类变更识别、位号回退对齐、导线几何、无差异零误报、入参异常与坏行计数
 - 全部断言为确定性纯函数，不依赖网络与编辑器
 - 真实工程样本（`examples/real-case/`）由 JLCEDA Pro 4.1.78 实际生成，非手工伪造
 
@@ -117,14 +131,18 @@ python -m unittest discover -s eprj3diff/tests -v
 eprj3diff/
 ├── eprj3diff/
 │   ├── eprj3diff.py        # 解析器 + 对齐 + 对比 + 报告（单文件，无依赖）
-│   └── tests/test_diff.py  # 20 项单元测试
+│   └── tests/test_diff.py  # 25 项单元测试
 ├── examples/real-case/     # 真实工程双版本样本（v1/v2）
 ├── docs/report_real.html   # 真实对比结果示例
 ├── .github/workflows/      # CI：测试 + 变更报告
-├── 验收表.md
+├── docs/report_real.html   # HTML 报告（离线可开，无外链）
+├── 验收表.md               # 26 项验收 + 7 个可复现案例 + 未达项
+├── 数据清单.md             # 各目录用途与版本库归属
+├── 嘉立创EDA热身赛_选题方案.md
+├── LICENSE
 └── pyproject.toml
 ```
 
 ## 许可
 
-MIT
+MIT，见 [`LICENSE`](LICENSE)。

@@ -4,6 +4,8 @@
 
 import sys
 import os
+import shutil
+import tempfile
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -199,6 +201,78 @@ class TestWireLayer(unittest.TestCase):
         self.assertEqual(summary["删除段"], 0)
         self.assertEqual(summary["总长"], (10.0, 20.0))
         self.assertTrue(changes)
+
+
+class TestRobustness(unittest.TestCase):
+    """入参错误与脏数据：不能崩栈，也不能静默放过。"""
+
+    def test_missing_path_returns_2(self):
+        from eprj3diff.eprj3diff import main
+        with open(os.devnull, "w") as null:
+            old = sys.stderr
+            sys.stderr = null
+            try:
+                rc = main(["eprj3diff", "analyze", "D:/definitely/not/here"])
+            finally:
+                sys.stderr = old
+        self.assertEqual(rc, 2)
+
+    def test_empty_dir_returns_3(self):
+        """空目录若返回 0，用户会以为工程里真的没有器件。"""
+        import tempfile
+        from eprj3diff.eprj3diff import main
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        with open(os.devnull, "w") as null:
+            old = sys.stderr
+            sys.stderr = null
+            try:
+                rc = main(["eprj3diff", "analyze", d])
+            finally:
+                sys.stderr = old
+        self.assertEqual(rc, 3)
+
+    def test_bad_lines_are_counted(self):
+        """无法解析的行必须计入 issues，而不是静默丢弃。"""
+        from eprj3diff.eprj3diff import load_project
+        d = os.path.join(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d, True)
+        os.makedirs(os.path.join(d, "sch", "X"))
+        with open(os.path.join(d, "sch", "X", "P1.esch2"), "w", encoding="utf-8") as fh:
+            fh.write('{"type":"DOCHEAD"}||{"docType":"SCH_PAGE"}\n')
+            fh.write("这不是 JSON 的一行乱码\n")
+            fh.write('{"type":"COMPONENT","id":"c1"}||{"x":1}\n')
+        proj = load_project(d)
+        self.assertEqual(proj["issues"]["bad_lines"], 1)
+        self.assertEqual(len(proj["sources"]), 1)
+
+    def test_option_without_value_returns_2(self):
+        from eprj3diff.eprj3diff import main
+        with open(os.devnull, "w") as null:
+            old = sys.stderr
+            sys.stderr = null
+            try:
+                rc = main(["eprj3diff", "diff", "a", "b", "-o"])
+            finally:
+                sys.stderr = old
+        self.assertEqual(rc, 2)
+
+    def test_fail_on_change_exit_code(self):
+        """CI 用法：有变更返回 4，无变更返回 0。"""
+        from eprj3diff.eprj3diff import cmd_diff
+        here = os.path.dirname(os.path.abspath(__file__))
+        v1 = os.path.join(here, "..", "..", "examples", "real-case", "v1")
+        v2 = os.path.join(here, "..", "..", "examples", "real-case", "v2")
+        with open(os.devnull, "w") as null:
+            old_out, old_err = sys.stdout, sys.stderr
+            sys.stdout, sys.stderr = null, null
+            try:
+                rc_changed = cmd_diff(v1, v2, None, None, fail_on_change=True)
+                rc_same = cmd_diff(v1, v1, None, None, fail_on_change=True)
+            finally:
+                sys.stdout, sys.stderr = old_out, old_err
+        self.assertEqual(rc_changed, 4)
+        self.assertEqual(rc_same, 0)
 
 
 if __name__ == "__main__":

@@ -2,10 +2,10 @@ name: eprj3diff
 
 on:
   push:
-    branches: [main]
+    branches: [main, master]
   pull_request:
     paths:
-      - "**/*.eprj3/**"
+      - "**/*.eprj3"
       - "**/*.esch2"
       - "**/*.epcb2"
       - "eprj3diff/**"

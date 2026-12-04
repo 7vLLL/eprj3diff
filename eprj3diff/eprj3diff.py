@@ -73,12 +73,22 @@ def parse_line(line: str, lineno: int = 0) -> Record | None:
     )
 
 
-def iter_records(path: str) -> Iterator[Record]:
+def iter_records(path: str, stats: dict[str, Any] | None = None) -> Iterator[Record]:
+    """逐行产出记录。
+
+    stats 非空时，把无法解析的非空行计入 BadLines，而不是静默丢弃——
+    静默丢行会让统计结果看着正常、实际少算了图元，属于最难发现的错误。
+    """
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
         for i, line in enumerate(fh, 1):
             rec = parse_line(line, i)
             if rec is not None:
                 yield rec
+            elif stats is not None and line.strip():
+                stats["bad_lines"] = stats.get("bad_lines", 0) + 1
+                if len(stats.setdefault("bad_samples", [])) < 3:
+                    stats["bad_samples"].append({"file": path, "line": i,
+                                                 "text": line.strip()[:120]})
 
 
 def decode_nested(value: Any) -> Any:
@@ -155,13 +165,13 @@ def split_documents(records: list[Record]) -> list[Document]:
     return docs
 
 
-def _extract_components(path: str) -> tuple[list[Component], dict[str, int]]:
+def _extract_components(path: str, stats: dict[str, Any] | None = None) -> tuple[list[Component], dict[str, int]]:
     """抽取器件。返回 (器件列表, 各记录类型计数)。
 
     位号来源：ATTR 记录（key=Designator）。真实工程里 ATTR 载荷可能为空，
     此时该 ATTR 不携带信息，解析器跳过而不是崩。
     """
-    records = list(iter_records(path))
+    records = list(iter_records(path, stats))
     counts: dict[str, int] = {}
     for r in records:
         counts[r.rtype] = counts.get(r.rtype, 0) + 1
@@ -234,7 +244,14 @@ def _extract_components(path: str) -> tuple[list[Component], dict[str, int]]:
 
 
 def load_project(root: str) -> dict[str, Any]:
-    """读一个 .eprj3 工程目录，返回 {相对路径: 记录类型计数} 与器件表。"""
+    """读一个 .eprj3 工程目录，返回 {相对路径: 记录类型计数} 与器件表。
+
+    issues 记录解析过程中的数据完整性问题（无法解析的行数及样本），
+    调用方必须把它展示出来，否则用户会以为结果是完整的。
+    """
+    if not os.path.isdir(root):
+        raise NotADirectoryError(f"不是可读的工程目录：{root}")
+
     index_path = None
     for name in os.listdir(root):
         if name.endswith(".eprj3"):
@@ -254,6 +271,7 @@ def load_project(root: str) -> dict[str, Any]:
     frames: list[Component] = []
     nets: dict[str, dict[str, int]] = {}
     wires: list[Segment] = []
+    issues: dict[str, Any] = {"bad_lines": 0, "bad_samples": []}
 
     for dirpath, _dirnames, filenames in os.walk(root):
         for fn in filenames:
@@ -261,7 +279,7 @@ def load_project(root: str) -> dict[str, Any]:
                 continue
             full = os.path.join(dirpath, fn)
             rel = os.path.relpath(full, root).replace("\\", "/")
-            comps, counts = _extract_components(full)
+            comps, counts = _extract_components(full, issues)
             sources[rel] = counts
             for c in comps:
                 (frames if c.is_title_block() else components).append(c)
@@ -272,7 +290,7 @@ def load_project(root: str) -> dict[str, Any]:
 
     return {"root": root, "index": index, "sources": sources,
             "components": components, "frames": frames,
-            "nets": nets, "wires": wires}
+            "nets": nets, "wires": wires, "issues": issues}
 
 
 # ---------------------------------------------------------------- 对比
@@ -522,6 +540,11 @@ def render_report(a: dict[str, Any], b: dict[str, Any], res: DiffResult) -> str:
     L.append(f"- 基准：`{name_a}`　器件 {len(a['components'])} 个{frame_note_a}，导线 {ws['段数'][0]} 段，网络标签 {len(a.get('nets', {}))} 个")
     L.append(f"- 对照：`{name_b}`　器件 {len(b['components'])} 个{frame_note_b}，导线 {ws['段数'][1]} 段，网络标签 {len(b.get('nets', {}))} 个")
     L.append(f"- 变更条目：{res.total()}（器件 {len(res.components)}／网络 {len(res.nets)}／导线 {len(res.wires)}）")
+    skipped = a["issues"]["bad_lines"] + b["issues"]["bad_lines"]
+    if skipped:
+        L.append(f"- 数据完整性：**跳过 {skipped} 行无法解析的记录**（基准 {a['issues']['bad_lines']} 行／对照 {b['issues']['bad_lines']} 行），下述结论不含这些行")
+    else:
+        L.append("- 数据完整性：全部记录解析成功，无跳过行")
     L.append("")
 
     if res.components:
@@ -563,6 +586,8 @@ font:15px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Micros
 .wrap{max-width:920px;margin:0 auto}
 h1{font-size:24px;margin:0 0 6px;letter-spacing:-.3px}
 .sub{color:var(--muted);font-size:13px;margin-bottom:28px}
+.warn{background:var(--modbg);color:var(--mod);border-left:3px solid #c2410c;
+padding:10px 14px;font-size:13px;margin:-16px 0 28px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:32px}
 .card{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--soft)}
 .card .k{color:var(--muted);font-size:12px;margin-bottom:4px}
@@ -602,6 +627,11 @@ def render_html(a: dict[str, Any], b: dict[str, Any], res: DiffResult) -> str:
         f"<h1>工程变更报告</h1>",
         f"<div class=\"sub\">{esc(name_a)} → {esc(name_b)}　·　共 {res.total()} 条变更</div>",
     ]
+
+    _skipped = a["issues"]["bad_lines"] + b["issues"]["bad_lines"]
+    if _skipped:
+        parts.append(f'<div class="warn">数据完整性：跳过 {_skipped} 行无法解析的记录'
+                     f'（基准 {a["issues"]["bad_lines"]} 行／对照 {b["issues"]["bad_lines"]} 行），以下结论不含这些行。</div>')
 
     parts.append('<div class="cards">')
     for label, val_a, val_b in (
@@ -655,8 +685,45 @@ def render_html(a: dict[str, Any], b: dict[str, Any], res: DiffResult) -> str:
     return "\n".join(parts)
 
 
+def _check_root(path: str, label: str = "工程目录") -> str | None:
+    """校验入参是否为可读目录。返回错误说明，正常时返回 None。"""
+    if not os.path.exists(path):
+        return f"{label}不存在：{path}"
+    if not os.path.isdir(path):
+        return f"{label}不是文件夹：{path}（应指向 .eprj3 工程文件夹）"
+    return None
+
+
+def _warn_empty(proj: dict[str, Any], label: str) -> str | None:
+    """没有任何源文件时返回错误说明——空目录静默输出「0 个器件」会误导用户。"""
+    if proj["sources"]:
+        return None
+    return (f"{label}「{proj['root']}」里没有找到 .esch2 / .epcb2 / .epan2 文件。\n"
+            "请确认指向的是嘉立创EDA专业版工程文件夹（内含 .eprj3 索引与 sch/ pcb/ 子目录）。")
+
+
+def _print_issues(proj: dict[str, Any], label: str) -> None:
+    """把解析过程中的坏行明确告知用户，而不是让结果看起来完整。"""
+    bad = proj["issues"]["bad_lines"]
+    if not bad:
+        return
+    print(f"警告：{label}有 {bad} 行记录无法解析，已跳过——统计结果可能不完整。", file=sys.stderr)
+    for s in proj["issues"]["bad_samples"]:
+        print(f"  {os.path.basename(s['file'])}:{s['line']}  {s['text']}", file=sys.stderr)
+
+
 def cmd_analyze(root: str) -> int:
+    err = _check_root(root)
+    if err:
+        print(f"错误：{err}", file=sys.stderr)
+        return 2
+
     proj = load_project(root)
+    empty = _warn_empty(proj, "工程目录")
+    if empty:
+        print(f"错误：{empty}", file=sys.stderr)
+        return 3
+
     print(f"工程：{root}")
     fmt = proj["index"].get("format", "?")
     print(f"索引：format={fmt}  boards={len(proj['index'].get('boards', []))}")
@@ -670,12 +737,30 @@ def cmd_analyze(root: str) -> int:
         print(f"图框符号：{len(proj['frames'])} 个（不计入器件）")
     for c in proj["components"][:10]:
         print(f"  - key={c.key()}  device={c.device_name}  pos=({c.x},{c.y})  属性 {len(c.attrs)} 项")
+    _print_issues(proj, "")
     return 0
 
 
-def cmd_diff(root_a: str, root_b: str, out: str | None, html_out: str | None) -> int:
+def cmd_diff(root_a: str, root_b: str, out: str | None, html_out: str | None,
+             fail_on_change: bool = False) -> int:
+    for path, label in ((root_a, "基准版本"), (root_b, "对照版本")):
+        err = _check_root(path, label)
+        if err:
+            print(f"错误：{err}", file=sys.stderr)
+            return 2
+
     a = load_project(root_a)
     b = load_project(root_b)
+
+    for proj, label in ((a, "基准版本"), (b, "对照版本")):
+        empty = _warn_empty(proj, label)
+        if empty:
+            print(f"错误：{empty}", file=sys.stderr)
+            return 3
+
+    _print_issues(a, "基准版本")
+    _print_issues(b, "对照版本")
+
     res = build_result(a, b)
     report = render_report(a, b, res)
 
@@ -692,25 +777,56 @@ def cmd_diff(root_a: str, root_b: str, out: str | None, html_out: str | None) ->
         print(f"HTML 报告：{html_out}")
 
     print(f"合计 {res.total()} 条变更（器件 {len(res.components)}／网络 {len(res.nets)}／导线 {len(res.wires)}）")
+    if fail_on_change and res.total() > 0:
+        print("--fail-on-change 已启用且存在变更，返回退出码 4。", file=sys.stderr)
+        return 4
     return 0
+
+
+_USAGE = """用法：
+  eprj3diff analyze <工程目录>
+  eprj3diff diff <旧版本目录> <新版本目录> [-o 报告.md] [--html 报告.html] [--fail-on-change]
+
+  -o               同时写出 Markdown 报告
+  --html           同时写出 HTML 可视化报告
+  --fail-on-change 存在变更时返回退出码 4（供 CI 判定）
+  退出码：0 正常　2 参数或路径错误　3 目录内无工程源文件　4 有变更（仅 --fail-on-change）"""
+
+
+def _take_opt(argv: list[str], flag: str) -> tuple[str | None, bool]:
+    """取选项值。返回 (值, 是否缺值)，缺值不该抛 IndexError 给用户看。"""
+    if flag not in argv:
+        return None, False
+    i = argv.index(flag)
+    if i + 1 >= len(argv):
+        return None, True
+    return argv[i + 1], False
 
 
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
-        print("用法：")
-        print("  eprj3diff analyze <工程目录>")
-        print("  eprj3diff diff <旧版本目录> <新版本目录> [-o 报告.md] [--html 报告.html]")
+        print(_USAGE)
         return 2
 
     cmd = argv[1]
-    if cmd == "analyze" and len(argv) >= 3:
+    if cmd == "analyze" and len(argv) == 3:
         return cmd_analyze(argv[2])
     if cmd == "diff" and len(argv) >= 4:
-        out = argv[argv.index("-o") + 1] if "-o" in argv else None
-        html_out = argv[argv.index("--html") + 1] if "--html" in argv else None
-        return cmd_diff(argv[2], argv[3], out, html_out)
+        out, miss_o = _take_opt(argv, "-o")
+        html_out, miss_h = _take_opt(argv, "--html")
+        if miss_o:
+            print("错误：-o 后面缺少输出文件路径。", file=sys.stderr)
+            print(_USAGE, file=sys.stderr)
+            return 2
+        if miss_h:
+            print("错误：--html 后面缺少输出文件路径。", file=sys.stderr)
+            print(_USAGE, file=sys.stderr)
+            return 2
+        return cmd_diff(argv[2], argv[3], out, html_out,
+                        fail_on_change="--fail-on-change" in argv)
 
-    print("参数不正确。")
+    print("参数不正确。", file=sys.stderr)
+    print(_USAGE, file=sys.stderr)
     return 2
 
 
