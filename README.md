@@ -156,10 +156,10 @@ eprj3diff/
 │   ├── eprj3diff.py        # 解析器 + 对齐 + 对比 + 报告（单文件，无依赖）
 │   └── tests/test_diff.py  # 27 项单元测试
 ├── examples/real-case/     # 真实工程双版本样本（v1/v2）
-├── docs/report_real.html   # 真实对比结果示例
+├── docs/                   # 真实对比结果：report_real.md 与 report_real.html
 ├── .github/workflows/      # CI：测试 + 变更报告
-├── docs/report_real.html   # HTML 报告（离线可开，无外链）
-├── 验收表.md               # 26 项验收 + 7 个可复现案例 + 未达项
+├── 验收表.md               # 29 项验收 + 7 个可复现案例 + 未达项
+├── 报名与提交指南.md       # 报名流程、推送命令、演示视频脚本
 ├── 数据清单.md             # 各目录用途与版本库归属
 ├── 嘉立创EDA热身赛_选题方案.md
 ├── LICENSE
