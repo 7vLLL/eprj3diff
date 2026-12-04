@@ -1,0 +1,12 @@
+# .eprj3 文件夹工程的记录行必须以 LF 结尾，CRLF 会被客户端判为损坏
+*.esch2  text eol=lf
+*.epcb2  text eol=lf
+*.epan2  text eol=lf
+*.ecfg   text eol=lf
+*.evar   text eol=lf
+*.eprj3  text eol=lf
+*.py     text eol=lf
+*.md     text eol=lf
+*.toml   text eol=lf
+*.yml    text eol=lf
+examples/** -text
