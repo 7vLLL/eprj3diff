@@ -1,0 +1,52 @@
+name: eprj3diff
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "**/*.eprj3/**"
+      - "**/*.esch2"
+      - "**/*.epcb2"
+      - "eprj3diff/**"
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: 单元测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安装
+        run: pip install -e .
+      - name: 运行测试
+        run: python -m unittest discover -s eprj3diff/tests -v
+
+  demo-diff:
+    name: 样例工程对比
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 对比真实样本 v1 → v2
+        run: |
+          python -m eprj3diff diff \
+            examples/real-case/v1 examples/real-case/v2 \
+            -o change-report.md --html change-report.html
+      - name: 上传报告
+        uses: actions/upload-artifact@v4
+        with:
+          name: change-report
+          path: |
+            change-report.md
+            change-report.html
+      - name: 在 PR 中展示摘要
+        if: github.event_name == 'pull_request'
+        run: |
+          echo "### 工程变更报告" >> $GITHUB_STEP_SUMMARY
+          head -20 change-report.md >> $GITHUB_STEP_SUMMARY

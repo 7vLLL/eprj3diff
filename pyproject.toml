@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "eprj3diff"
+version = "1.0.0"
+description = "嘉立创EDA 专业版 .eprj3 文件夹工程的语义变更对比工具"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "eprj3diff contributors" }]
+keywords = ["easyeda", "lceda", "eprj3", "eda", "diff", "pcb"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
+]
+dependencies = []
+
+[project.scripts]
+eprj3diff = "eprj3diff.eprj3diff:cli"
+
+[tool.setuptools]
+packages = ["eprj3diff"]
