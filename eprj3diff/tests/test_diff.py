@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""eprj3diff 单元测试：全部为确定性纯函数断言，不依赖编辑器与网络。"""
+
+import sys
+import os
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
+
+from eprj3diff.eprj3diff import (  # noqa: E402
+    parse_line,
+    split_documents,
+    Component,
+    diff_components,
+)
+
+
+class TestRecordParsing(unittest.TestCase):
+    def test_normal_record(self):
+        line = '{"type":"COMPONENT","ticket":61,"id":"e1"}||{"x":1,"y":2}|'
+        r = parse_line(line)
+        self.assertIsNotNone(r)
+        self.assertEqual(r.rtype, "COMPONENT")
+        self.assertEqual(r.ticket, 61)
+        self.assertEqual(r.rid, "e1")
+        self.assertEqual(r.payload, {"x": 1, "y": 2})
+
+    def test_empty_payload_is_legal(self):
+        # 真实工程里存在 `{"type":"ATTR",...}|||` 这种空载荷形态
+        r = parse_line('{"type":"ATTR","ticket":34,"id":"e536"}|||')
+        self.assertIsNotNone(r)
+        self.assertEqual(r.payload, {})
+
+    def test_missing_separator_returns_none(self):
+        self.assertIsNone(parse_line('{"type":"ATTR"}'))
+
+    def test_blank_line_returns_none(self):
+        self.assertIsNone(parse_line("   \n"))
+
+    def test_broken_json_shell_returns_none(self):
+        self.assertIsNone(parse_line('{"type":||{}|'))
+
+
+class TestDocumentSplit(unittest.TestCase):
+    def test_split_by_dochead(self):
+        lines = [
+            '{"type":"DOCHEAD","ticket":1}||{"docType":"SYMBOL","uuid":"a"}|',
+            '{"type":"META","ticket":2,"id":"META"}||{"title":"t"}|',
+            '{"type":"DOCHEAD","ticket":3}||{"docType":"SCH_PAGE","uuid":"b"}|',
+            '{"type":"COMPONENT","ticket":4,"id":"e1"}||{"x":0,"y":0}|',
+        ]
+        recs = [parse_line(x) for x in lines]
+        docs = split_documents([r for r in recs if r])
+        self.assertEqual(len(docs), 2)
+        self.assertEqual(docs[0].doc_type, "SYMBOL")
+        self.assertEqual(docs[1].doc_type, "SCH_PAGE")
+        self.assertEqual(len(docs[1].records), 1)
+
+
+def comp(cid, desig="", x=0.0, y=0.0, rot=0.0, dev="", duid="", attrs=None):
+    return Component(cid=cid, document_uuid="d", device_name=dev, device_uuid=duid,
+                     x=x, y=y, rotation=rot, designator=desig, attrs=attrs or {})
+
+
+class TestDiff(unittest.TestCase):
+    def test_moved_component_is_not_add_remove(self):
+        """回归测试：位置不能进对齐键，否则移动会被误报为删除+新增。"""
+        a = [comp("e1", x=0, y=0, dev="R0603")]
+        b = [comp("e1", x=100, y=0, dev="R0603")]
+        kinds = sorted(c.kind for c in diff_components(a, b))
+        self.assertEqual(kinds, ["moved"])
+
+    def test_added_component(self):
+        a = []
+        b = [comp("e2", dev="C0402")]
+        ch = diff_components(a, b)
+        self.assertEqual([c.kind for c in ch], ["added"])
+
+    def test_removed_component(self):
+        a = [comp("e2", dev="C0402")]
+        b = []
+        ch = diff_components(a, b)
+        self.assertEqual([c.kind for c in ch], ["removed"])
+
+    def test_attribute_change(self):
+        a = [comp("e1", desig="R1", attrs={"Value": "10k"})]
+        b = [comp("e1", desig="R1", attrs={"Value": "22k"})]
+        ch = diff_components(a, b)
+        self.assertEqual(len(ch), 1)
+        self.assertEqual(ch[0].entity, "属性")
+        self.assertIn("10k", ch[0].detail)
+        self.assertIn("22k", ch[0].detail)
+
+    def test_designator_fallback_when_id_differs(self):
+        """跨工程导出时 id 不通用，应退化为位号对齐，不能报成一删一增。"""
+        a = [comp("aaa", desig="R1", x=0, y=0, dev="R0603")]
+        b = [comp("bbb", desig="R1", x=50, y=0, dev="R0603")]
+        ch = diff_components(a, b)
+        self.assertEqual([c.kind for c in ch], ["moved"])
+
+    def test_identical_versions_produce_no_change(self):
+        a = [comp("e1", desig="R1", x=1, y=2, attrs={"Value": "1k"})]
+        b = [comp("e1", desig="R1", x=1, y=2, attrs={"Value": "1k"})]
+        self.assertEqual(diff_components(a, b), [])
+
+
+class TestNetLabelLayer(unittest.TestCase):
+    """网络层：网络名只在标签图元上，WIRE 不携带网络名（真机实测结论）。"""
+
+    def _write(self, lines):
+        import tempfile
+        fd, path = tempfile.mkstemp(suffix=".esch2")
+        os.close(fd)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("".join(x if x.endswith("\n") else x + "\n" for x in lines))
+        self.addCleanup(os.remove, path)
+        return path
+
+    def test_wire_net_is_ignored(self):
+        """回归测试：WIRE 载荷实测只有 zIndex，不能凭 payload.net 统计网络。"""
+        from eprj3diff.eprj3diff import extract_nets
+        path = self._write([
+            '{"type":"DOCHEAD","ticket":1}||{"docType":"SCH_PAGE","uuid":"a"}|',
+            '{"type":"WIRE","ticket":2,"id":"w1"}||{"net":"VCC"}|',
+            '{"type":"NETLABEL","ticket":3,"id":"l1"}||{"net":"GND"}|',
+        ])
+        nets = extract_nets(path)
+        self.assertNotIn("VCC", nets)
+        self.assertEqual(nets["GND"]["标签数"], 1)
+
+    def test_library_document_nets_ignored(self):
+        from eprj3diff.eprj3diff import extract_nets
+        path = self._write([
+            '{"type":"DOCHEAD","ticket":1}||{"docType":"SYMBOL","uuid":"s"}|',
+            '{"type":"NETLABEL","ticket":2,"id":"l1"}||{"net":"VCC"}|',
+            '{"type":"DOCHEAD","ticket":3}||{"docType":"SCH_PAGE","uuid":"a"}|',
+            '{"type":"NETLABEL","ticket":4,"id":"l2"}||{"net":"GND"}|',
+        ])
+        nets = extract_nets(path)
+        self.assertNotIn("VCC", nets)
+        self.assertIn("GND", nets)
+
+    def test_net_added_and_removed(self):
+        from eprj3diff.eprj3diff import diff_nets
+        a = {"VCC": {"标签数": 1}}
+        b = {"GND": {"标签数": 2}}
+        kinds = sorted(c.kind for c in diff_nets(a, b))
+        self.assertEqual(kinds, ["added", "removed"])
+
+    def test_net_label_count_change(self):
+        from eprj3diff.eprj3diff import diff_nets
+        ch = diff_nets({"VCC": {"标签数": 2}}, {"VCC": {"标签数": 5}})
+        self.assertEqual(len(ch), 1)
+        self.assertIn("2 → 5", ch[0].detail)
+
+
+class TestWireLayer(unittest.TestCase):
+    """导线层：几何在 LINE 记录上，lineGroup 指向 WIRE。"""
+
+    def _write(self, lines):
+        import tempfile
+        fd, path = tempfile.mkstemp(suffix=".esch2")
+        os.close(fd)
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("".join(x if x.endswith("\n") else x + "\n" for x in lines))
+        self.addCleanup(os.remove, path)
+        return path
+
+    def test_extract_line_geometry(self):
+        from eprj3diff.eprj3diff import extract_wires
+        path = self._write([
+            '{"type":"DOCHEAD","ticket":1}||{"docType":"SCH_PAGE","uuid":"a"}|',
+            '{"type":"LINE","ticket":2,"id":"e1"}||{"startX":0,"startY":0,"endX":30,"endY":40,"lineGroup":"w1"}|',
+        ])
+        segs = extract_wires(path)
+        self.assertEqual(len(segs), 1)
+        self.assertEqual(segs[0][:4], (0.0, 0.0, 30.0, 40.0))
+        self.assertEqual(segs[0][4], "w1")
+
+    def test_symbol_document_lines_excluded(self):
+        from eprj3diff.eprj3diff import extract_wires
+        path = self._write([
+            '{"type":"DOCHEAD","ticket":1}||{"docType":"SYMBOL","uuid":"s"}|',
+            '{"type":"LINE","ticket":2,"id":"e1"}||{"startX":0,"startY":0,"endX":1,"endY":1}|',
+        ])
+        self.assertEqual(extract_wires(path), [])
+
+    def test_wire_length(self):
+        from eprj3diff.eprj3diff import wire_length
+        self.assertEqual(wire_length([(0, 0, 30, 40, "w")]), 50.0)
+
+    def test_diff_wires_added_removed(self):
+        from eprj3diff.eprj3diff import diff_wires
+        a = [(0.0, 0.0, 10.0, 0.0, "w1")]
+        b = [(0.0, 0.0, 10.0, 0.0, "w1"), (10.0, 0.0, 20.0, 0.0, "w1")]
+        summary, changes = diff_wires(a, b)
+        self.assertEqual(summary["新增段"], 1)
+        self.assertEqual(summary["删除段"], 0)
+        self.assertEqual(summary["总长"], (10.0, 20.0))
+        self.assertTrue(changes)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
