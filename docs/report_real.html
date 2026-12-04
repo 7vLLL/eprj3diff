@@ -12,6 +12,8 @@ h1{font-size:24px;margin:0 0 6px;letter-spacing:-.3px}
 .sub{color:var(--muted);font-size:13px;margin-bottom:28px}
 .warn{background:var(--modbg);color:var(--mod);border-left:3px solid #c2410c;
 padding:10px 14px;font-size:13px;margin:-16px 0 28px}
+.note{background:var(--soft);border-left:3px solid #94a3b8;padding:10px 14px;
+font-size:13px;color:#334155;margin-top:14px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:32px}
 .card{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--soft)}
 .card .k{color:var(--muted);font-size:12px;margin-bottom:4px}
@@ -33,7 +35,7 @@ padding:1px 5px;border-radius:4px;color:#374151}
 .wm{color:var(--muted);margin-top:40px;font-size:12px}
 </style></head><body><div class="wrap">
 <h1>工程变更报告</h1>
-<div class="sub">v1 → v2　·　共 7 条变更</div>
+<div class="sub">v1 → v2　·　共 8 条变更</div>
 <div class="cards">
 <div class="card"><div class="k">器件</div><div class="v">3</div><div class="d">基准 3 → 对照 3（+0）</div></div>
 <div class="card"><div class="k">导线段</div><div class="v">2</div><div class="d">基准 5 → 对照 2（-3）</div></div>
@@ -53,5 +55,6 @@ padding:1px 5px;border-radius:4px;color:#374151}
 <tr><td>新增线段</td><td>—</td><td>—</td><td>1 段</td></tr>
 <tr><td>移除线段</td><td>—</td><td>—</td><td>4 段</td></tr>
 </tbody></table>
+<div class="note"><strong>拓扑提示</strong>：段数 5 → 2 但总长不变（270），通常表示导线被合并或拆分，电气连接可能未改变</div>
 <div class="wm">由 eprj3diff 生成　·　解析源：.eprj3 文件夹工程</div>
 </div></body></html>

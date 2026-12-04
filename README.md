@@ -2,6 +2,11 @@
 
 嘉立创EDA 专业版（JLCEDA Pro）`.eprj3` 文件夹工程的**语义变更对比工具**。
 
+参赛话题：`#嘉立创EDA AI生态热身赛`
+
+> 赛事：AI驱动硬件开发工具生态热身赛 · 参赛赛道：**工具生态赛道**（CLI / CI 脚本）
+> 立项时间：2026-12-04（赛事 2026-12-03 开始后的第 2 天），Git 提交历史即开发记录。
+
 把两个版本的工程文件夹丢进去，输出人话版变更报告：谁被删了、谁挪了、位号改了什么、导线少了多少。支持 Markdown 与 HTML 两种输出，可作为 CI 步骤在 Pull Request 里自动跑。
 
 > 解决的问题：`.eprj3` 是纯文本工程，`git diff` 能看到上千行记录变更，但没人读得懂。这个工具把「记录行差异」翻译成「工程变更」。
@@ -75,6 +80,24 @@ python -m eprj3diff diff old/ new/ --fail-on-change -o report.md --html report.h
 
 ---
 
+## 可复现测试案例
+
+以下 7 个案例全部使用仓库自带数据，不需要客户端、不需要网络、不需要额外安装。耗时均不足 1 秒。
+
+| # | 命令 | 预期结果 |
+|---|---|---|
+| 1 | `python -m eprj3diff diff examples/real-case/v1 examples/real-case/v2` | 输出 **8 条变更**：新增器件 1（`TE-D`）、删除器件 1（`C1`）、移动器件 1（`R1` 至 100,260）、旋转 1（`R1` 0°→180°）、位号 1（`U1`→`U2`）、导线 3（新增 1 段／移除 4 段／拓扑提示 1 条） |
+| 2 | `python -m eprj3diff diff examples/real-case/v1 examples/real-case/v1` | **0 条变更**，末行写「两个版本在器件层、网络标签层、导线层均无差异」 |
+| 3 | `python -m eprj3diff analyze examples/real-case/v1` | 列出 5 个源文件（`panel` 2 条、`pcb` 各 2 条、`sch/Schematic1` 90 条、`sch/Schematic2` 487 条）；**器件 3 个**；**图框符号 2 个**（不计入器件） |
+| 4 | `python -m unittest discover -s eprj3diff/tests` | `Ran 27 tests` ... `OK` |
+| 5 | `python -m eprj3diff analyze examples/real-case/nope` | 退出码 **2**，stderr 提示「工程目录不存在」，不出现 traceback |
+| 6 | `python -m eprj3diff analyze <空目录>` | 退出码 **3**，提示目录内没有 `.esch2 / .epcb2 / .epan2` 文件 |
+| 7 | `python -m eprj3diff diff examples/real-case/v1 examples/real-case/v2 --fail-on-change; echo $?` | 退出码 **4**（CI 用：有变更即失败） |
+
+案例 1 与案例 3 的数字来自 JLCEDA Pro 4.1.78 实际生成的工程，不是构造数据。案例 1 中「导线 3」一项的具体原因：v2 删除了 `C1`，而 `C1` 恰好落在导线上，客户端把相邻 4 段自动合并为 1 段——总长仍为 270、段数由 5 降为 2，工具据此判定「电气连接可能未改变」并给出拓扑提示。
+
+案例 1 的完整输出见 [`docs/report_real.md`](docs/report_real.md) 与 [`docs/report_real.html`](docs/report_real.html)。
+
 ## 报告内容
 
 三层结构，缺一层都可能导致评审漏看：
@@ -115,7 +138,7 @@ python -m eprj3diff diff old/ new/ --fail-on-change -o report.md --html report.h
 
 ## 质量保证
 
-- 25 项单元测试，覆盖记录解析、空载荷容错、多文档分段、空壳器件剔除、四类变更识别、位号回退对齐、导线几何、无差异零误报、入参异常与坏行计数
+- 27 项单元测试，覆盖记录解析、空载荷容错、多文档分段、空壳器件剔除、四类变更识别、位号回退对齐、导线几何、无差异零误报、入参异常与坏行计数
 - 全部断言为确定性纯函数，不依赖网络与编辑器
 - 真实工程样本（`examples/real-case/`）由 JLCEDA Pro 4.1.78 实际生成，非手工伪造
 
@@ -131,7 +154,7 @@ python -m unittest discover -s eprj3diff/tests -v
 eprj3diff/
 ├── eprj3diff/
 │   ├── eprj3diff.py        # 解析器 + 对齐 + 对比 + 报告（单文件，无依赖）
-│   └── tests/test_diff.py  # 25 项单元测试
+│   └── tests/test_diff.py  # 27 项单元测试
 ├── examples/real-case/     # 真实工程双版本样本（v1/v2）
 ├── docs/report_real.html   # 真实对比结果示例
 ├── .github/workflows/      # CI：测试 + 变更报告

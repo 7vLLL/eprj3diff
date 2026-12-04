@@ -275,5 +275,24 @@ class TestRobustness(unittest.TestCase):
         self.assertEqual(rc_same, 0)
 
 
+    def test_wire_merge_hint_when_length_unchanged(self):
+        """段数变而总长不变：应给出「导线被合并」的拓扑提示，而非只报增删。"""
+        from eprj3diff.eprj3diff import diff_wires
+        a = [(100.0, 300.0, 150.0, 300.0, "g1"), (150.0, 300.0, 200.0, 300.0, "g1")]
+        b = [(100.0, 300.0, 200.0, 300.0, "g1")]
+        ws, changes = diff_wires(a, b)
+        self.assertEqual(ws["总长"], (100.0, 100.0))
+        hints = [c for c in changes if c.key == "拓扑提示"]
+        self.assertEqual(len(hints), 1)
+        self.assertIn("合并", hints[0].detail)
+
+    def test_no_wire_hint_when_length_changes(self):
+        from eprj3diff.eprj3diff import diff_wires
+        a = [(0.0, 0.0, 100.0, 0.0, "g1")]
+        b = [(0.0, 0.0, 50.0, 0.0, "g1")]
+        _, changes = diff_wires(a, b)
+        self.assertEqual([c for c in changes if c.key == "拓扑提示"], [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

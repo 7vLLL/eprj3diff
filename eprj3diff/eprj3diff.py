@@ -495,6 +495,14 @@ def diff_wires(a: list[Segment], b: list[Segment]) -> tuple[dict[str, Any], list
         changes.append(Change("added", "导线", "新增线段", f"{added} 段"))
     if removed:
         changes.append(Change("removed", "导线", "移除线段", f"{removed} 段"))
+
+    # 段数变了而总长没变，说明导线被合并或拆分，电气拓扑通常没变。
+    # 这条提示来自真机数据：删除落在导线上的器件后，客户端会把相邻线段合成一段。
+    len_a, len_b = wire_length(a), wire_length(b)
+    if len(a) != len(b) and abs(len_a - len_b) < 1e-6:
+        changes.append(Change(
+            "modified", "导线", "拓扑提示",
+            f"段数 {len(a)} → {len(b)} 但总长不变（{len_a:g}），通常表示导线被合并或拆分，电气连接可能未改变"))
     return summary, changes
 
 
@@ -571,6 +579,14 @@ def render_report(a: dict[str, Any], b: dict[str, Any], res: DiffResult) -> str:
         L.append(f"| 移除线段 | — | — | {ws['删除段']} 段 |")
     L.append("")
 
+    # 导线层的语义提示（例如段数变化但总长不变）必须显式渲染，
+    # 否则它只算进变更计数、读者看不到解释。
+    wire_notes = [c for c in res.wires if c.key == "拓扑提示"]
+    if wire_notes:
+        for ch in wire_notes:
+            L.append(f"> **{ch.key}**：{ch.detail}")
+        L.append("")
+
     if res.total() == 0 and not ws["新增段"] and not ws["删除段"]:
         L.append("两个版本在器件层、网络标签层、导线层均无差异。")
     return "\n".join(L)
@@ -588,6 +604,8 @@ h1{font-size:24px;margin:0 0 6px;letter-spacing:-.3px}
 .sub{color:var(--muted);font-size:13px;margin-bottom:28px}
 .warn{background:var(--modbg);color:var(--mod);border-left:3px solid #c2410c;
 padding:10px 14px;font-size:13px;margin:-16px 0 28px}
+.note{background:var(--soft);border-left:3px solid #94a3b8;padding:10px 14px;
+font-size:13px;color:#334155;margin-top:14px}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:32px}
 .card{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--soft)}
 .card .k{color:var(--muted);font-size:12px;margin-bottom:4px}
@@ -676,6 +694,10 @@ def render_html(a: dict[str, Any], b: dict[str, Any], res: DiffResult) -> str:
     if ws["删除段"]:
         parts.append(f"<tr><td>移除线段</td><td>—</td><td>—</td><td>{ws['删除段']} 段</td></tr>")
     parts.append("</tbody></table>")
+
+    _wire_notes = [c for c in res.wires if c.key == "拓扑提示"]
+    for ch in _wire_notes:
+        parts.append(f'<div class="note"><strong>{esc(ch.key)}</strong>：{esc(ch.detail)}</div>')
 
     if res.total() == 0 and not ws["新增段"] and not ws["删除段"]:
         parts.append('<div class="empty">两个版本在器件层、网络标签层、导线层均无差异。</div>')
