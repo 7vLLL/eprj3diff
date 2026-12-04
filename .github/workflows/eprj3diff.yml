@@ -45,6 +45,13 @@ jobs:
           path: |
             change-report.md
             change-report.html
+      - name: 验证 CI 判定（有变更应返回 4）
+        run: |
+          set +e
+          python -m eprj3diff diff examples/real-case/v1 examples/real-case/v2 --fail-on-change > /dev/null 2>&1
+          code=$?
+          echo "退出码: $code"
+          if [ "$code" != "4" ]; then echo "预期 4，实际 $code"; exit 1; fi
       - name: 在 PR 中展示摘要
         if: github.event_name == 'pull_request'
         run: |

@@ -397,7 +397,17 @@ _NET_SEG_TYPES: tuple[str, ...] = ()
 _NET_LABEL_TYPES = ("NETLABEL", "PORT", "NET_FLAG")
 
 
-def _net_name_of(payload: dict[str, Any]) -> str:
+def _net_name_of(payload: dict[str, Any], rtype: str = "") -> str:
+    """取记录承载的网络名。
+
+    真机形态（JLCEDA Pro 4.1.78 实测）：网络名不是独立图元，而是挂在导线上的
+    ATTR 记录——{"key":"NET","value":"VCC","parentId":"<WIRE 的 id>"}。
+    之前只认 payload 里的 net/netName/name/text，在真实工程上恒为空，
+    导致网络层静默漏报为「0 个」。
+    """
+    if rtype == "ATTR" and str(payload.get("key") or "").strip().upper() == "NET":
+        v = payload.get("value")
+        return str(v).strip() if v else ""
     for k in _NET_NAME_KEYS:
         v = payload.get(k)
         if isinstance(v, str) and v.strip():
@@ -408,20 +418,28 @@ def _net_name_of(payload: dict[str, Any]) -> str:
 def extract_nets(path: str) -> dict[str, dict[str, int]]:
     """抽取网络标签统计：{网络名: {"标签数": n}}。
 
-    只统计 SCH_PAGE / PCB 段的标签图元；WIRE 与 LINE 不参与（实测不含网络名）。
+    两类来源：
+    1. 挂在本文件某条 WIRE 上的 ATTR(key="NET")，parentId 指向该 WIRE；
+    2. NETLABEL / PORT 一类独立标签图元（保留对旧格式的兼容）。
+    WIRE 本身的载荷不含网络名（只有 zIndex），LINE 也没有。
     """
     nets: dict[str, dict[str, int]] = {}
     for doc in split_documents(list(iter_records(path))):
         if doc.doc_type not in ("SCH_PAGE", "PCB"):
             continue
+        wire_ids = {str(r.rid) for r in doc.records if r.rtype == "WIRE" and r.rid}
         for rec in doc.records:
-            if rec.rtype not in _NET_LABEL_TYPES:
-                continue
-            name = _net_name_of(rec.payload)
-            if not name:
-                continue
-            bucket = nets.setdefault(name, {"标签数": 0})
-            bucket["标签数"] += 1
+            name = ""
+            if rec.rtype == "ATTR":
+                p = rec.payload
+                parent = str(p.get("parentId") or "")
+                # 只认挂在导线上的 NET 属性，避免把器件上的同名属性算进来
+                if parent and parent in wire_ids:
+                    name = _net_name_of(p, "ATTR")
+            elif rec.rtype in _NET_LABEL_TYPES:
+                name = _net_name_of(rec.payload)
+            if name:
+                nets.setdefault(name, {"标签数": 0})["标签数"] += 1
     return nets
 
 

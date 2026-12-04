@@ -23,7 +23,7 @@
 | 器件属性分散在 COMPONENT 与多条 ATTR 记录，ATTR 以 `parentId` 归属 | 属性变更完全看不见 | 按 `parentId` 归并到器件 |
 | 真实器件的 `attrs.DeviceName` 常为 `null`，器件身份落在 `partId`（如 `RES2K3*3*1MM.1`） | 器件名全空，报告无法辨认 | 回退取 `partId` 去子部件后缀 |
 | `WIRE` 记录载荷只有 `zIndex`，**几何在 `LINE` 记录**上（`lineGroup` 指向 WIRE） | 导线变更无从统计 | 改从 `LINE` 抽取线段几何 |
-| `WIRE` **不携带网络名**，网络名只在 `NETLABEL`/`PORT` 上 | 按 `payload.net` 统计会得到全零 | 网络层只统计标签图元 |
+| `WIRE` 载荷只有 `zIndex`，**网络名是挂在导线上的 `ATTR`**（`key` 为 `NET`、`value` 是网络名、`parentId` 指向该 WIRE） | 按 `payload.net` 或找 `NETLABEL` 都会得到全零，网络层静默漏报 | 读 `ATTR` 中 `key` 为 `NET` 的记录，按 `parentId` 关联到导线 |
 | 一个 `.esch2` 是**多文档**文件，每段以 `DOCHEAD` 开始 | 库符号内部图元被当成图面内容 | 按 `DOCHEAD` 分段，只取 `SCH_PAGE`/`PCB` |
 | 未标注器件的位号值为 `null` | 位号被写成字符串 `"None"` | 归一化为空串 |
 
@@ -34,7 +34,7 @@
 无第三方运行时依赖，Python 3.10+。**不做任何安装也可直接运行**：
 
 ```bash
-git clone <repo>
+git clone https://github.com/7vLLL/eprj3diff.git
 cd eprj3diff
 
 # 分析单个工程结构

@@ -157,6 +157,40 @@ class TestNetLabelLayer(unittest.TestCase):
         self.assertIn("2 → 5", ch[0].detail)
 
 
+    def test_net_name_from_attr_on_wire(self):
+        """真机形态：网络名是挂在导线上的 ATTR(key="NET")，不是 NETLABEL。
+
+        这一条来自 JLCEDA Pro 4.1.78 实测，修的是「真实工程上网络层恒为 0」的漏报。
+        """
+        from eprj3diff.eprj3diff import extract_nets
+        path = self._write([
+            '{"type":"DOCHEAD","ticket":1}||{"docType":"SCH_PAGE","uuid":"a"}|',
+            '{"type":"WIRE","ticket":2,"id":"w1"}||{"zIndex":1}|',
+            '{"type":"ATTR","ticket":3,"id":"a1"}||{"key":"NET","value":"VCC","parentId":"w1"}|',
+        ])
+        nets = extract_nets(path)
+        self.assertEqual(nets["VCC"], {"标签数": 1})
+
+    def test_net_attr_not_on_wire_is_ignored(self):
+        """parentId 不指向导线的 NET 属性不能算网络，避免把器件属性算进来。"""
+        from eprj3diff.eprj3diff import extract_nets
+        path = self._write([
+            '{"type":"DOCHEAD","ticket":1}||{"docType":"SCH_PAGE","uuid":"a"}|',
+            '{"type":"WIRE","ticket":2,"id":"w1"}||{"zIndex":1}|',
+            '{"type":"ATTR","ticket":3,"id":"a1"}||{"key":"NET","value":"VCC","parentId":"not-a-wire"}|',
+        ])
+        self.assertEqual(extract_nets(path), {})
+
+    def test_other_attr_key_is_not_net(self):
+        from eprj3diff.eprj3diff import extract_nets
+        path = self._write([
+            '{"type":"DOCHEAD","ticket":1}||{"docType":"SCH_PAGE","uuid":"a"}|',
+            '{"type":"WIRE","ticket":2,"id":"w1"}||{"zIndex":1}|',
+            '{"type":"ATTR","ticket":3,"id":"a1"}||{"key":"Designator","value":"R1","parentId":"w1"}|',
+        ])
+        self.assertEqual(extract_nets(path), {})
+
+
 class TestWireLayer(unittest.TestCase):
     """导线层：几何在 LINE 记录上，lineGroup 指向 WIRE。"""
 
