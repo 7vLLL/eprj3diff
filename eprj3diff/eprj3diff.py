@@ -116,6 +116,14 @@ class Component:
     designator: str = ""
     attrs: dict[str, str] = field(default_factory=dict)
 
+    def is_title_block(self) -> bool:
+        """图框符号（Drawing-Symbol_A4 之类）不是设计器件，统计时应与器件分开。
+
+        判据为器件名前缀，属经验规则：图框符号由客户端按固定命名生成，
+        用户放置的真实器件不会以该前缀命名。
+        """
+        return self.device_name.startswith("Drawing-Symbol")
+
     def key(self) -> str:
         """展示用标识：优先位号，其次器件名，最后退化为图元 id。
 
@@ -243,6 +251,7 @@ def load_project(root: str) -> dict[str, Any]:
 
     sources: dict[str, dict[str, int]] = {}
     components: list[Component] = []
+    frames: list[Component] = []
     nets: dict[str, dict[str, int]] = {}
     wires: list[Segment] = []
 
@@ -255,14 +264,15 @@ def load_project(root: str) -> dict[str, Any]:
             comps, counts = _extract_components(full)
             sources[rel] = counts
             for c in comps:
-                components.append(c)
+                (frames if c.is_title_block() else components).append(c)
             for name, stat in extract_nets(full).items():
                 bucket = nets.setdefault(name, {"标签数": 0})
                 bucket["标签数"] += stat["标签数"]
             wires.extend(extract_wires(full))
 
     return {"root": root, "index": index, "sources": sources,
-            "components": components, "nets": nets, "wires": wires}
+            "components": components, "frames": frames,
+            "nets": nets, "wires": wires}
 
 
 # ---------------------------------------------------------------- 对比
@@ -506,8 +516,11 @@ def render_report(a: dict[str, Any], b: dict[str, Any], res: DiffResult) -> str:
     L: list[str] = [f"# 工程变更报告：{name_a} → {name_b}", ""]
 
     ws = res.wire_summary
-    L.append(f"- 基准：`{name_a}`　器件 {len(a['components'])} 个，导线 {ws['段数'][0]} 段，网络标签 {len(a.get('nets', {}))} 个")
-    L.append(f"- 对照：`{name_b}`　器件 {len(b['components'])} 个，导线 {ws['段数'][1]} 段，网络标签 {len(b.get('nets', {}))} 个")
+    fa, fb = len(a.get("frames", [])), len(b.get("frames", []))
+    frame_note_a = f"（另有图框符号 {fa} 个，已排除）" if fa else ""
+    frame_note_b = f"（另有图框符号 {fb} 个，已排除）" if fb else ""
+    L.append(f"- 基准：`{name_a}`　器件 {len(a['components'])} 个{frame_note_a}，导线 {ws['段数'][0]} 段，网络标签 {len(a.get('nets', {}))} 个")
+    L.append(f"- 对照：`{name_b}`　器件 {len(b['components'])} 个{frame_note_b}，导线 {ws['段数'][1]} 段，网络标签 {len(b.get('nets', {}))} 个")
     L.append(f"- 变更条目：{res.total()}（器件 {len(res.components)}／网络 {len(res.nets)}／导线 {len(res.wires)}）")
     L.append("")
 
@@ -653,6 +666,8 @@ def cmd_analyze(root: str) -> int:
         top = ", ".join(f"{k}×{v}" for k, v in sorted(counts.items(), key=lambda x: -x[1])[:6])
         print(f"  {rel}  共 {total} 条  [{top}]")
     print(f"器件：{len(proj['components'])} 个")
+    if proj.get("frames"):
+        print(f"图框符号：{len(proj['frames'])} 个（不计入器件）")
     for c in proj["components"][:10]:
         print(f"  - key={c.key()}  device={c.device_name}  pos=({c.x},{c.y})  属性 {len(c.attrs)} 项")
     return 0
